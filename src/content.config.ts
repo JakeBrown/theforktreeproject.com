@@ -25,6 +25,7 @@ const plants = defineCollection({
     imageAlt: z.string().optional(),
     imageCredit: z.string().optional(),
     imagePosition: z.string().optional(),
+    author: z.enum(['fleur', 'maddie']).optional().default('fleur'),
   }),
 });
 
