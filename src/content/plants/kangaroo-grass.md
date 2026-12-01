@@ -5,6 +5,7 @@ tagline: "Australia’s iconic native grass"
 month: "2026-11"
 image: "/images/plants/kangaroo-grass-hero.jpg"
 imageAlt: "Kangaroo Grass seed heads swaying against a blue sky"
+imagePosition: "center 30%"
 author: "maddie"
 ---
 
@@ -19,6 +20,8 @@ Kangaroo Grass is a warm-season grower, staying dormant through winter before sp
 ## A Clever Trick for Survival
 
 Look closely at a Kangaroo Grass seed head and you will find some clever engineering at work. While around two-thirds of the seeds on a head are actually infertile—and can be tricky to tell apart from the larger fertile seeds once they turn brown—the viable ones have a built-in planting tool. Each seed features a dark, twisted bristle called an awn. As humidity and moisture levels change, the awn twists and untwists, literally drilling the seed down into soil cracks where it can safely germinate.
+
+![Dry, rusty-brown Kangaroo Grass seed heads with a gum tree behind](/images/plants/kangaroo-grass-seed-heads.jpg)
 
 ## Why Protecting It Matters
 
