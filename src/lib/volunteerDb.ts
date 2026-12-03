@@ -119,6 +119,18 @@ export const VOLUNTEER_SCHEMA_STATEMENTS = [
     last_error TEXT NOT NULL DEFAULT '',
     last_attempt_at TEXT NOT NULL DEFAULT ''
   )`,
+  // Registration forms whose profile an admin deleted or merged (see volunteerRecords.ts), so the
+  // profile sync does not recreate it. A new registration from the same person gets a new id.
+  `CREATE TABLE IF NOT EXISTS volunteer_suppressed_registrations (
+    registration_id INTEGER PRIMARY KEY,
+    suppressed_at TEXT NOT NULL
+  )`,
+  // One-tap sign-out cookies (see volunteerDevice.ts): hash of the device's token -> its sign-in.
+  `CREATE TABLE IF NOT EXISTS volunteer_device_tokens (
+    token_hash TEXT PRIMARY KEY,
+    sign_in_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
 ];
 
 const schemaReady = new WeakMap<D1Database, Promise<void>>();
@@ -172,6 +184,7 @@ export async function syncVolunteerProfiles(database: D1Database, now = new Date
           FROM volunteer_registrations r
           WHERE r.phone_normalized <> ''
             AND r.id = (SELECT MAX(r2.id) FROM volunteer_registrations r2 WHERE r2.phone_normalized = r.phone_normalized)
+            AND NOT EXISTS (SELECT 1 FROM volunteer_suppressed_registrations x WHERE x.registration_id = r.id)
             AND NOT EXISTS (SELECT 1 FROM volunteers v WHERE v.phone_normalized = r.phone_normalized)
             AND NOT EXISTS (
               SELECT 1 FROM volunteers v JOIN volunteer_registrations r3 ON r3.id = v.registration_id

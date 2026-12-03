@@ -77,6 +77,8 @@ export default function VolunteerRegistrationForm() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState('');
   const [status, setStatus] = useState<FormStatus>('idle');
+  // Set after the server warns that this name is already registered; the next submit confirms it.
+  const [duplicateWarning, setDuplicateWarning] = useState(false);
   const [errorFocusVersion, setErrorFocusVersion] = useState(0);
   const successHeading = useRef<HTMLHeadingElement>(null);
   const errorSummary = useRef<HTMLDivElement>(null);
@@ -188,10 +190,11 @@ export default function VolunteerRegistrationForm() {
       const response = await fetch('/api/volunteer-registration', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...formData, confirmDuplicate: duplicateWarning }),
       });
       const result = (await response.json()) as {
         ok?: boolean;
+        code?: string;
         message?: string;
         errors?: FieldErrors;
       };
@@ -199,6 +202,7 @@ export default function VolunteerRegistrationForm() {
       if (!response.ok || !result.ok) {
         setErrors(result.errors || {});
         setFormError(result.message || 'We couldn’t submit your registration. Please try again.');
+        if (result.code === 'possible-duplicate') setDuplicateWarning(true);
         submitting.current = false;
         setStatus('idle');
         setErrorFocusVersion((current) => current + 1);
@@ -206,6 +210,7 @@ export default function VolunteerRegistrationForm() {
       }
 
       setFormData(emptyForm());
+      setDuplicateWarning(false);
       setStatus('success');
     } catch {
       setFormError('We couldn’t submit your registration. Please check your connection and try again.');
@@ -219,6 +224,7 @@ export default function VolunteerRegistrationForm() {
     setErrors({});
     setFormError('');
     setFormData(emptyForm());
+    setDuplicateWarning(false);
     submitting.current = false;
     setStatus('idle');
   };
@@ -611,7 +617,7 @@ export default function VolunteerRegistrationForm() {
       <div className="registration-submit">
         <p>Check your details before submitting. You can submit another registration later without overwriting this one.</p>
         <button type="submit" className="registration-button" disabled={status === 'submitting'}>
-          {status === 'submitting' ? 'Submitting registration…' : 'Submit registration'}
+          {status === 'submitting' ? 'Submitting registration…' : duplicateWarning ? 'Submit registration anyway' : 'Submit registration'}
         </button>
       </div>
 

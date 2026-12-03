@@ -5,6 +5,7 @@ import {
   type VolunteerSignOutInput,
 } from '../../lib/volunteerSignIn';
 import { ensureVolunteerSchema, getVolunteerDatabase } from '../../lib/volunteerDb';
+import { DEVICE_COOKIE, clearDeviceCookieHeader, findDeviceSignIn, readCookie } from '../../lib/volunteerDevice';
 import {
   isRateLimited,
   jsonResponse,
@@ -56,8 +57,9 @@ export const POST: APIRoute = async ({ request, locals }) => {
     return jsonResponse({ ok: true }, 200);
   }
 
-  const validation = validateVolunteerSignOut(input);
-  if (!validation.success) {
+  const useDevice = input.device === true;
+  const validation = useDevice ? null : validateVolunteerSignOut(input);
+  if (validation && !validation.success) {
     return jsonResponse(
       { ok: false, message: 'Check the highlighted fields and try again.', errors: validation.errors },
       400
@@ -65,6 +67,24 @@ export const POST: APIRoute = async ({ request, locals }) => {
   }
 
   try {
+    let deviceSignInId = 0;
+    if (useDevice) {
+      const remembered = await findDeviceSignIn(database, readCookie(request, DEVICE_COOKIE));
+      if (!remembered) {
+        const response = jsonResponse(
+          {
+            ok: false,
+            code: 'device-unknown',
+            message: 'This phone no longer remembers your sign-in. Please sign out with your phone number instead.',
+          },
+          404
+        );
+        response.headers.append('set-cookie', clearDeviceCookieHeader());
+        return response;
+      }
+      deviceSignInId = remembered.signInId;
+    }
+
     const signIn = await database
       .prepare(
         `SELECT s.id, s.full_name, v.preferred_name,
@@ -73,10 +93,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
          FROM volunteer_sign_ins s
          LEFT JOIN volunteer_attendance a ON a.sign_in_id = s.id
          LEFT JOIN volunteers v ON v.id = a.volunteer_id
-         WHERE s.volunteer_date = ?1 AND s.phone_normalized = ?2
+         WHERE s.volunteer_date = ?1 AND (s.phone_normalized = ?2 OR s.id = ?3)
          LIMIT 1`
       )
-      .bind(getAdelaideDate(), validation.phoneNormalized)
+      .bind(getAdelaideDate(), validation?.success ? validation.phoneNormalized : '', deviceSignInId)
       .first<TodaySignIn>();
 
     if (!signIn) {
@@ -108,7 +128,11 @@ export const POST: APIRoute = async ({ request, locals }) => {
       .bind(signIn.id, now)
       .run();
 
-    return jsonResponse({ ok: true, name }, 200);
+    const response = jsonResponse({ ok: true, name }, 200);
+    // Signed out, so this phone has nothing left to remember today. A phone-number sign-out leaves
+    // the cookie alone: it may belong to someone else, or mark a shared device.
+    if (useDevice) response.headers.append('set-cookie', clearDeviceCookieHeader());
+    return response;
   } catch (error) {
     console.error('Volunteer sign-out failed', error);
     return jsonResponse(

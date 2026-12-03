@@ -1,6 +1,23 @@
 ---
 import PageLayout from '../layouts/PageLayout.astro';
 import VolunteerSignInForm from '../components/VolunteerSignInForm';
+import { getVolunteerDatabase } from '../lib/volunteerDb';
+import { DEVICE_COOKIE, findDeviceSignIn, greetingName, readCookie } from '../lib/volunteerDevice';
+
+// A phone that signed someone in today offers them one-tap sign-out. The name is only ever shown
+// back to the phone that holds the cookie, and the page is never cached.
+Astro.response.headers.set('cache-control', 'private, no-store');
+let rememberedName = '';
+const token = readCookie(Astro.request, DEVICE_COOKIE);
+const database = token ? getVolunteerDatabase(Astro.locals) : null;
+if (database) {
+  try {
+    const signIn = await findDeviceSignIn(database, token);
+    if (signIn && signIn.signOutMethod !== 'confirmed') rememberedName = greetingName(signIn);
+  } catch (error) {
+    console.error('Volunteer device lookup failed', error);
+  }
+}
 ---
 
 <PageLayout
@@ -17,7 +34,7 @@ import VolunteerSignInForm from '../components/VolunteerSignInForm';
     </div>
 
     <div class="volunteer-sign-in__card">
-      <VolunteerSignInForm client:load />
+      <VolunteerSignInForm client:load rememberedName={rememberedName} />
     </div>
 
     <aside class="volunteer-sign-in__qr-link">
