@@ -32,6 +32,7 @@ import {
   parseVisitForm,
   type ProfileFieldDefinition,
 } from '../../../lib/volunteerProfiles';
+import { deleteVolunteer, findVolunteersByName } from '../../../lib/volunteerRecords';
 
 export const prerender = false;
 
@@ -69,6 +70,7 @@ let attendanceError = '';
 let attendanceErrorDialog = '';
 let attendanceValues: Record<string, string> = {};
 const editedBy = String((Astro.locals as any).adminActor || 'admin');
+let deleteError = '';
 let visitValues = { visit_date: '', start_time: '', end_time: '', visit_notes: '' };
 
 if (Astro.request.method === 'POST' && database) {
@@ -157,6 +159,15 @@ if (Astro.request.method === 'POST' && database) {
     }
     attendanceError = result.error;
     attendanceErrorDialog = action === 'add-attendance' ? 'attendance-add' : signInId ? `attendance-edit-${signInId}` : '';
+  } else if (action === 'delete-volunteer') {
+    const moveToId = parsePositiveId(form.get('move_to'));
+    const result = await deleteVolunteer(database, id, moveToId);
+    if (result.deleted) {
+      return moveToId
+        ? Astro.redirect(`/admin/volunteers/${moveToId}?notice=merged`, 303)
+        : Astro.redirect('/admin/volunteers?notice=deleted', 303);
+    }
+    deleteError = 'The volunteer could not be deleted. Refresh the page and try again.';
   } else if (action === 'delete-visit') {
     const visitId = parsePositiveId(form.get('visit_id'));
     if (visitId) {
@@ -174,6 +185,8 @@ let attendance: AttendanceRow[] = [];
 let visits: VisitRow[] = [];
 let registrations: VolunteerRegistration[] = [];
 let photoUpdated = '';
+let sameName: Array<{ id: number; full_name: string; phone: string }> = [];
+let otherVolunteers: Array<{ id: number; full_name: string; phone: string }> = [];
 let loadError = false;
 
 if (!database) {
@@ -216,6 +229,12 @@ if (!database) {
           .first<{ updated_at: string }>(),
       ]);
       attendance = attendanceResult.results || [];
+      sameName = await findVolunteersByName(database, volunteer.full_name, id);
+      const others = await database
+        .prepare('SELECT id, full_name, phone FROM volunteers WHERE id <> ?1 ORDER BY full_name COLLATE NOCASE ASC LIMIT 2000')
+        .bind(id)
+        .all<{ id: number; full_name: string; phone: string }>();
+      otherVolunteers = others.results || [];
       visits = visitResult.results || [];
       photoUpdated = photo?.updated_at || '';
       if (volunteer.registration_id) {
@@ -250,6 +269,7 @@ const NOTICES: Record<string, { text: string; error?: boolean }> = {
   'visit-added': { text: 'Visit scheduled.' },
   'past-visit-added': { text: 'Visit added. Past visits show on the Calendar, where you can sign them in.' },
   'visit-removed': { text: 'Scheduled visit removed.' },
+  merged: { text: 'The duplicate profile was deleted and its visits were moved here.' },
   'photo-saved': { text: 'Photo saved.' },
   'attendance-added': { text: 'Visit added to the attendance history.' },
   'attendance-saved': { text: 'Visit times updated.' },
@@ -309,6 +329,14 @@ function inputType(field: ProfileFieldDefinition) {
           <p class="profile-hint profile-registration-missing">No registration form on file</p>
         )}
       </header>
+
+      {sameName.length > 0 && (
+        <p class="admin-flash admin-flash--error" role="status">
+          Possible duplicate: {sameName.map((other, index) => (
+            <>{index > 0 && ', '}<a href={`/admin/volunteers/${other.id}`}>{other.full_name}{other.phone ? ` (${other.phone})` : ' (no phone)'}</a></>
+          ))} has the same name. If it’s the same person, delete this profile below and move its visits there.
+        </p>
+      )}
 
       {notice && <p class:list={['admin-flash', notice.error ? 'admin-flash--error' : 'admin-flash--success']} role="status">{notice.text}</p>}
 
@@ -568,6 +596,37 @@ function inputType(field: ProfileFieldDefinition) {
           </article>
         </dialog>
       </section>
+
+      <section class="profile-card profile-delete" id="delete" aria-labelledby="delete-heading">
+        <h2 id="delete-heading">Delete volunteer</h2>
+        <p class="profile-hint">
+          For a duplicate, move this profile’s visits to the person’s other profile. Otherwise everything is deleted:
+          this profile and its photo, {attendance.length === 0 ? 'any' : `all ${attendance.length}`} sign-in{attendance.length === 1 ? '' : 's'}, any scheduled visits{registrations.length > 0 ? ', and the registration form' : ''}. This can’t be undone.
+        </p>
+        <form class="profile-delete__form" method="post" action={`/admin/volunteers/${id}`} data-confirm-label="Click again to delete this volunteer">
+          <input type="hidden" name="action" value="delete-volunteer" />
+          <div class="admin-field">
+            <label for="delete-move-to">Their visits and scheduled visits</label>
+            <select id="delete-move-to" name="move_to">
+              <option value="" selected={sameName.length === 0}>Delete them too</option>
+              {sameName.length > 0 && (
+                <optgroup label="Same name">
+                  {sameName.map((other, index) => (
+                    <option value={String(other.id)} selected={index === 0}>Move to {other.full_name}{other.phone ? ` (${other.phone})` : ''}</option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Everyone else">
+                {otherVolunteers.filter((other) => !sameName.some((match) => match.id === other.id)).map((other) => (
+                  <option value={String(other.id)}>Move to {other.full_name}{other.phone ? ` (${other.phone})` : ''}</option>
+                ))}
+              </optgroup>
+            </select>
+          </div>
+          {deleteError && <p class="profile-error" role="alert">{deleteError}</p>}
+          <button class="admin-button admin-button--danger" type="submit">Delete volunteer</button>
+        </form>
+      </section>
     </>
   )}
 </AdminLayout>
@@ -635,6 +694,11 @@ function inputType(field: ProfileFieldDefinition) {
   .profile-visits .profile-text-button { margin-top: 0; }
   .profile-visit-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
   .profile-history { margin-top: 2rem; }
+  .profile-delete { margin-top: 2rem; border-color: #e6c8c3; }
+  .profile-delete__form { display: grid; grid-template-columns: minmax(0, 28rem) auto; align-items: end; gap: 0.9rem; }
+  .admin-button--danger { justify-self: start; border-color: #8c2020; background: #8c2020; }
+  .admin-button--danger:hover { background: #6e1818; }
+  @media (max-width: 640px) { .profile-delete__form { grid-template-columns: 1fr; } }
   .profile-heading { align-items: center; }
   .profile-registration-button { flex: 0 0 auto; }
   .profile-registration-missing { margin: 0; }

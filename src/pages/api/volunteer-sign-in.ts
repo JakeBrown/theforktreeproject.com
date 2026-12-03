@@ -6,6 +6,7 @@ import {
 } from '../../lib/volunteerSignIn';
 import { SIGN_IN_DECLARATION_VERSION, adelaideTimeToUtc } from '../../lib/volunteerAttendance';
 import { ensureVolunteerSchema, getVolunteerDatabase } from '../../lib/volunteerDb';
+import { DEVICE_COOKIE, deviceCookieAfterSignIn, readCookie } from '../../lib/volunteerDevice';
 import {
   isRateLimited,
   jsonResponse,
@@ -98,7 +99,20 @@ export const POST: APIRoute = async ({ request, locals }) => {
       }
     }
 
-    return jsonResponse({ ok: true }, 201);
+    const response = jsonResponse({ ok: true }, 201);
+    if (inserted) {
+      try {
+        // Remember this phone for one-tap sign-out, unless it already signed in someone else
+        // today: then it is a shared device and remembers nobody until midnight.
+        response.headers.append(
+          'set-cookie',
+          await deviceCookieAfterSignIn(database, readCookie(request, DEVICE_COOKIE), inserted.id)
+        );
+      } catch (error) {
+        console.error('Volunteer device cookie failed', error);
+      }
+    }
+    return response;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/unique|constraint/i.test(message)) return jsonResponse(DUPLICATE, 409);

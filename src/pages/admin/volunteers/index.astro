@@ -5,6 +5,7 @@ import { getMailerLiteSyncStatus, type MailerLiteSyncStatus } from '../../../lib
 import { getAdelaideDate } from '../../../lib/volunteerAttendance';
 import { getVolunteerDatabase, refreshVolunteerRecords } from '../../../lib/volunteerDb';
 import { normalizePhone } from '../../../lib/volunteerSignIn';
+import { duplicateNameIds, findVolunteersByName } from '../../../lib/volunteerRecords';
 
 export const prerender = false;
 
@@ -26,6 +27,7 @@ const database = getVolunteerDatabase(Astro.locals);
 const name = (Astro.url.searchParams.get('name') || '').trim().replace(/\s+/g, ' ').slice(0, 100);
 const today = getAdelaideDate();
 let createError = '';
+let createMatches: Array<{ id: number; full_name: string; phone: string }> = [];
 let createValues = { full_name: '', phone: '' };
 
 if (Astro.request.method === 'POST' && database) {
@@ -52,16 +54,22 @@ if (Astro.request.method === 'POST' && database) {
       if (existing) {
         return Astro.redirect(`/admin/volunteers/${existing.id}?notice=exists`, 303);
       }
-      const now = new Date().toISOString();
-      const created = await database
-        .prepare(
-          `INSERT INTO volunteers (full_name, phone, phone_normalized, created_at, updated_at)
-           VALUES (?1, ?2, ?3, ?4, ?4) RETURNING id`
-        )
-        .bind(createValues.full_name, createValues.phone, phoneNormalized, now)
-        .first<{ id: number }>();
-      if (created) return Astro.redirect(`/admin/volunteers/${created.id}?notice=created`, 303);
-      createError = 'The volunteer could not be added. Please try again.';
+      // Names are compared ignoring case and spacing, so "nina parkin" matches "Nina Parkin".
+      createMatches = form.get('confirm_duplicate') === '1' ? [] : await findVolunteersByName(database, createValues.full_name);
+      if (createMatches.length > 0) {
+        createError = 'A volunteer with this name already exists. Open their profile, or add a separate person anyway.';
+      } else {
+        const now = new Date().toISOString();
+        const created = await database
+          .prepare(
+            `INSERT INTO volunteers (full_name, phone, phone_normalized, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?4) RETURNING id`
+          )
+          .bind(createValues.full_name, createValues.phone, phoneNormalized, now)
+          .first<{ id: number }>();
+        if (created) return Astro.redirect(`/admin/volunteers/${created.id}?notice=created`, 303);
+        createError = 'The volunteer could not be added. Please try again.';
+      }
     } catch (error) {
       console.error('Unable to create volunteer profile', error);
       createError = 'The volunteer could not be added. Please try again.';
@@ -100,6 +108,8 @@ if (!database) {
   }
 }
 
+const duplicateIds = duplicateNameIds(volunteers);
+const notice = Astro.url.searchParams.get('notice') === 'deleted' ? 'Volunteer deleted.' : '';
 const initials = (value: string) =>
   value.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || '?';
 ---
@@ -142,7 +152,27 @@ const initials = (value: string) =>
       <button class="admin-button" type="submit">Add volunteer</button>
     </form>
   </div>
-  {createError && <p class="admin-flash admin-flash--error" role="alert">{createError}</p>}
+  {notice && <p class="admin-flash admin-flash--success" role="status">{notice}</p>}
+  {createError && (
+    <div class="admin-flash admin-flash--error" role="alert">
+      <p>{createError}</p>
+      {createMatches.length > 0 && (
+        <>
+          <ul class="volunteer-matches">
+            {createMatches.map((match) => (
+              <li><a href={`/admin/volunteers/${match.id}`}>{match.full_name}{match.phone ? ` · ${match.phone}` : ' · no phone'}</a></li>
+            ))}
+          </ul>
+          <form method="post" action="/admin/volunteers">
+            <input type="hidden" name="full_name" value={createValues.full_name} />
+            <input type="hidden" name="phone" value={createValues.phone} />
+            <input type="hidden" name="confirm_duplicate" value="1" />
+            <button class="admin-link-button" type="submit">Add a separate {createValues.full_name} anyway</button>
+          </form>
+        </>
+      )}
+    </div>
+  )}
 
   {loadError ? (
     <section class="admin-state" role="alert">
@@ -181,6 +211,7 @@ const initials = (value: string) =>
                   )}
                   <span>
                     <strong>{volunteer.full_name}</strong>
+                    {duplicateIds.has(volunteer.id) && <span class="volunteer-duplicate">Possible duplicate</span>}
                     {volunteer.preferred_name && volunteer.preferred_name !== volunteer.full_name && (
                       <span class="volunteer-preferred">“{volunteer.preferred_name}”</span>
                     )}
@@ -219,6 +250,10 @@ const initials = (value: string) =>
   .volunteer-avatar { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: #e7efe3; }
   .volunteer-avatar--initials { display: inline-grid; place-items: center; color: #3d6b38; font-size: 0.75rem; font-weight: 700; }
   .volunteer-preferred { display: block; color: #657063; font-size: 0.78rem; }
+  .volunteer-duplicate { display: block; color: #8c3b12; font-size: 0.72rem; font-weight: 700; }
+  .volunteer-matches { margin: 0.5rem 0; padding-left: 1.1rem; list-style: disc; }
+  .volunteer-matches a { color: inherit; text-decoration: underline; }
+  .admin-flash p { margin: 0; }
   .volunteer-missing { color: #8c5a12; font-size: 0.8rem; font-weight: 600; }
   .mailerlite-status span + span::before { content: '· '; color: #7a8577; }
   .mailerlite-status__failed { color: #8c3b12; }

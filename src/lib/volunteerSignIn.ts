@@ -108,6 +108,8 @@ export function validateVolunteerSignIn(
 
 export interface VolunteerSignOutInput {
   phone: string;
+  /** Sign out whoever this device's cookie remembers, instead of looking up a phone number. */
+  device?: boolean;
   website?: string;
 }
 

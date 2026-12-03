@@ -5,6 +5,7 @@ import {
   type VolunteerRegistrationInput,
 } from '../../lib/volunteerRegistration';
 import { syncRegistrationsToMailerLite } from '../../lib/mailerliteSync';
+import { nameRegisteredWithOtherPhone } from '../../lib/volunteerRecords';
 
 export const prerender = false;
 
@@ -247,6 +248,23 @@ export const POST: APIRoute = async ({ request, locals }) => {
   }
 
   const entry = validation.data;
+
+  // Catch accidental second registrations (e.g. "nina parkin" and "Nina Parkin"). The person can
+  // still submit again, for a different person who shares the name.
+  if ((input as { confirmDuplicate?: unknown }).confirmDuplicate !== true) {
+    const duplicate = await nameRegisteredWithOtherPhone(database as any, entry.fullName, entry.phoneNormalized).catch(() => false);
+    if (duplicate) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: 'possible-duplicate',
+          message:
+            'Someone with this name has already registered with The Forktree Project. If that’s you, there’s no need to register again: let a coordinator know if your details have changed. If you’re a different person with the same name, select “Submit registration anyway”.',
+        },
+        409
+      );
+    }
+  }
 
   try {
     const inserted = await database

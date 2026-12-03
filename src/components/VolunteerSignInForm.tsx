@@ -15,8 +15,10 @@ const emptyForm = () => ({
   website: '',
 });
 
-export default function VolunteerSignInForm() {
-  const [mode, setMode] = useState<Mode>('sign-in');
+export default function VolunteerSignInForm({ rememberedName: initialRememberedName = '' }: { rememberedName?: string }) {
+  // Set when this phone signed someone in today: they can sign out with one tap.
+  const [rememberedName, setRememberedName] = useState(initialRememberedName);
+  const [mode, setMode] = useState<Mode>(initialRememberedName ? 'sign-out' : 'sign-in');
   const [formData, setFormData] = useState(emptyForm);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState('');
@@ -49,6 +51,10 @@ export default function VolunteerSignInForm() {
     setErrorCode('');
 
     const isSignIn = mode === 'sign-in';
+    if (!isSignIn && rememberedName) {
+      await signOutThisPhone();
+      return;
+    }
     const submission = isSignIn
       ? {
           fullName: formData.fullName,
@@ -102,6 +108,31 @@ export default function VolunteerSignInForm() {
 
       setSignedOutName(result.name || '');
       setFormData(emptyForm());
+      setStatus('success');
+    } catch {
+      setFormError('We couldn’t reach Forktree. Please check the connection and try again.');
+      setStatus('idle');
+    }
+  };
+
+  const signOutThisPhone = async () => {
+    setStatus('submitting');
+    try {
+      const response = await fetch('/api/volunteer-sign-out', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ device: true }),
+      });
+      const result = (await response.json()) as { ok?: boolean; code?: string; name?: string; message?: string };
+      setRememberedName('');
+      if (!response.ok || !result.ok) {
+        // Fall back to the phone-number form, with the reason shown above it.
+        setErrorCode(result.code || '');
+        setFormError(result.message || 'We couldn’t complete your sign-out. Please sign out with your phone number.');
+        setStatus('idle');
+        return;
+      }
+      setSignedOutName(result.name || '');
       setStatus('success');
     } catch {
       setFormError('We couldn’t reach Forktree. Please check the connection and try again.');
@@ -178,6 +209,23 @@ export default function VolunteerSignInForm() {
             </div>
           )}
 
+          {!isSignIn && rememberedName && (
+            <div className="sign-in-remembered">
+              <p>This phone signed you in today.</p>
+              <button
+                type="button"
+                className="sign-in-inline-button"
+                onClick={() => {
+                  setRememberedName('');
+                  setFormError('');
+                }}
+              >
+                Not {rememberedName}? Sign out with a phone number
+              </button>
+            </div>
+          )}
+
+          {(isSignIn || !rememberedName) && (
           <div className="sign-in-field">
             <label htmlFor="volunteer-phone">{isSignIn ? 'Phone number' : 'Phone number you signed in with'}</label>
             <input
@@ -199,6 +247,7 @@ export default function VolunteerSignInForm() {
               </span>
             )}
           </div>
+          )}
 
           {isSignIn && (
             <fieldset className="sign-in-arrival">
@@ -307,7 +356,7 @@ export default function VolunteerSignInForm() {
           <button type="submit" className="sign-in-button" disabled={status === 'submitting'}>
             {status === 'submitting'
               ? isSignIn ? 'Signing you in…' : 'Signing you out…'
-              : isSignIn ? 'Sign in' : 'Sign out'}
+              : isSignIn ? 'Sign in' : rememberedName ? `Sign out ${rememberedName}` : 'Sign out'}
           </button>
         </form>
       )}
@@ -426,6 +475,26 @@ export default function VolunteerSignInForm() {
           height: 22px;
           margin-top: 0.15rem;
           accent-color: #3a7d32;
+        }
+
+        .sign-in-remembered {
+          display: grid;
+          gap: 0.25rem;
+          justify-items: start;
+          padding: 1rem;
+          border: 1px solid #d8ded5;
+          border-radius: 2px;
+          background: #f7f9f6;
+          color: #2f382d;
+        }
+
+        .sign-in-remembered p {
+          margin: 0;
+        }
+
+        .sign-in-remembered .sign-in-inline-button {
+          margin-top: 0.35rem;
+          text-align: left;
         }
 
         .sign-in-form-error p {
