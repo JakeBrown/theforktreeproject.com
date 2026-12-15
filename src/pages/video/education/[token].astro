@@ -10,7 +10,8 @@ const headers = {
 
 // Use the MP4's existing token so deleting the object also revokes this page.
 const { token } = Astro.params;
-const file = `forktree-education-${token}.mp4`;
+const baseName = `forktree-education-${token}`;
+const file = `${baseName}.mp4`;
 const bucket = (Astro.locals as any).runtime?.env?.UNLISTED_VIDEOS;
 if (!token || !/^[a-f0-9]{32}$/.test(token) || !(await bucket?.head(file))) {
   return new Response('Not found', { status: 404, headers });
@@ -20,14 +21,15 @@ for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(
 const videoUrl = `/video/${file}`;
 ---
 
-<PageLayout title="Education Program — The Forktree Project" headerVariant="dark" norobots>
+<PageLayout title="The Forktree Project" headerVariant="dark" norobots>
   <div class="education-video">
     <video
       aria-label="The Forktree Project education program"
       src={videoUrl}
+      poster={`/video/${baseName}.jpg`}
       controls
       playsinline
-      preload="metadata"
+      preload="none"
       width="1920"
       height="1080"
     ></video>

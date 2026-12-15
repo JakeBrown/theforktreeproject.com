@@ -30,7 +30,7 @@ export const GET: APIRoute = async ({ request, params, locals }) => {
   const file = params.file;
   const bucket = (locals as any).runtime?.env?.UNLISTED_VIDEOS as VideoBucket | undefined;
   const missing = () => new Response(null, { status: 404, headers });
-  if (!bucket || !file || !/^[a-z0-9-]+-[a-f0-9]{32}\.mp4$/.test(file)) return missing();
+  if (!bucket || !file || !/^[a-z0-9-]+-[a-f0-9]{32}\.(mp4|jpg)$/.test(file)) return missing();
 
   const info = await bucket.head(file);
   if (!info) return missing();
@@ -45,7 +45,7 @@ export const GET: APIRoute = async ({ request, params, locals }) => {
 
   const video = head ? null : await bucket.get(file, { range });
   if (!head && !video) return missing();
-  headers.set('content-type', 'video/mp4');
+  headers.set('content-type', file.endsWith('.jpg') ? 'image/jpeg' : 'video/mp4');
   headers.set('content-disposition', 'inline');
   headers.set('content-length', String(range?.length ?? size));
   if (range) {

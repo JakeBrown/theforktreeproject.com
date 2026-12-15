@@ -3,16 +3,17 @@ import test from 'node:test';
 import { GET, HEAD } from '../src/pages/video/[file].ts';
 
 const key = 'sample-' + 'f'.repeat(32) + '.mp4';
+const poster = key.replace('.mp4', '.jpg');
 const data = '0123456789';
 
 async function fetchVideo(range?: string, file = key, method = 'GET') {
   const bucket = {
     async head(name: string) {
-      return name === key ? { size: data.length } : null;
+      return name === key || name === poster ? { size: data.length } : null;
     },
     async get(name: string, options: { range?: { offset: number; length: number } }) {
       assert.equal(method, 'GET');
-      assert.equal(name, key);
+      assert.equal(name, file);
       const r = options.range;
       return { body: new Response(r ? data.slice(r.offset, r.offset + r.length) : data).body };
     },
@@ -33,6 +34,15 @@ test('unlisted MP4 streams inline with indexing and shared caching disabled', as
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'video/mp4');
   assert.equal(response.headers.get('content-disposition'), 'inline');
+  assert.match(response.headers.get('x-robots-tag')!, /noindex/);
+  assert.match(response.headers.get('cache-control')!, /private/);
+  assert.equal(await response.text(), data);
+});
+
+test('the matching JPEG poster is also unlisted', async () => {
+  const response = await fetchVideo(undefined, poster);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'image/jpeg');
   assert.match(response.headers.get('x-robots-tag')!, /noindex/);
   assert.match(response.headers.get('cache-control')!, /private/);
   assert.equal(await response.text(), data);
