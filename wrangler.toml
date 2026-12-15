@@ -26,6 +26,10 @@ MAILERLITE_VOLUNTEERS_GROUP_ID = "204968455775978608"
 binding = "ANALYTICS"
 dataset = "forktree_pageviews"
 
+[[r2_buckets]]
+binding = "UNLISTED_VIDEOS"
+bucket_name = "forktree-unlisted-videos"
+
 [ai]
 binding = "AI"
 

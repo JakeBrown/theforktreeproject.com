@@ -3,8 +3,8 @@ import { verifyAccessJwt, type AccessIdentity } from './lib/cloudflareAccess';
 
 const ASSET_EXTENSIONS = /\.(js|css|png|jpg|jpeg|gif|svg|ico|webp|avif|woff2?|ttf|eot|map|json|xml|txt)$/i;
 const ADMIN_PATH = /^\/admin(?:\/|$)/i;
-// The volunteer calendar feed URL contains its secret token, so never record it in analytics.
-const PRIVATE_FEED_PATH = /^\/volunteer-calendar\//;
+// Calendar and unlisted video URLs grant access. Keep them out of page analytics.
+const PRIVATE_PATH = /^\/(?:volunteer-calendar|video)\//;
 
 // Astro decodes the pathname before matching routes, so /%61dmin reaches the /admin pages. Match on
 // the decoded path too, and treat undecodable paths as admin so they can never skip the check.
@@ -89,8 +89,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return response;
   }
 
-  // Only log actual page views, not assets, prerendered builds or private feeds
-  if (ASSET_EXTENSIONS.test(url.pathname) || url.pathname.startsWith('/_') || PRIVATE_FEED_PATH.test(url.pathname)) {
+  // Only log actual page views, not assets, prerendered builds or private links
+  if (ASSET_EXTENSIONS.test(url.pathname) || url.pathname.startsWith('/_') || PRIVATE_PATH.test(url.pathname)) {
     return response;
   }
 
