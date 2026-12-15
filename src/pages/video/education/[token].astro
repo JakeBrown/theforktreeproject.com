@@ -1,0 +1,80 @@
+---
+import { ArrowUpRight } from 'lucide-astro';
+import PageLayout from '../../../layouts/PageLayout.astro';
+
+const headers = {
+  'cache-control': 'private, no-store',
+  'x-robots-tag': 'noindex, nofollow, noarchive',
+  'referrer-policy': 'no-referrer',
+};
+
+// Use the MP4's existing token so deleting the object also revokes this page.
+const { token } = Astro.params;
+const file = `forktree-education-${token}.mp4`;
+const bucket = (Astro.locals as any).runtime?.env?.UNLISTED_VIDEOS;
+if (!token || !/^[a-f0-9]{32}$/.test(token) || !(await bucket?.head(file))) {
+  return new Response('Not found', { status: 404, headers });
+}
+
+for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(name, value);
+const videoUrl = `/video/${file}`;
+---
+
+<PageLayout title="Education Program — The Forktree Project" headerVariant="dark" norobots>
+  <div class="education-video">
+    <video
+      aria-label="The Forktree Project education program"
+      src={videoUrl}
+      controls
+      playsinline
+      preload="metadata"
+      width="1920"
+      height="1080"
+    ></video>
+    <a href={videoUrl} target="_blank" rel="noopener noreferrer">
+      Open video directly <ArrowUpRight size={18} aria-hidden="true" />
+    </a>
+  </div>
+</PageLayout>
+
+<style>
+  .education-video {
+    padding: calc(var(--header-height) + 1rem) clamp(1rem, 4vw, 4rem) clamp(2rem, 5vw, 4rem);
+    background: #fafaf9;
+    text-align: center;
+  }
+
+  video {
+    display: block;
+    width: 100%;
+    max-width: min(var(--max-width), calc((100svh - var(--header-height) - 6rem) * 16 / 9));
+    height: auto;
+    margin: 0 auto;
+    background: #111;
+    border-radius: 8px;
+  }
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 44px;
+    margin-top: 0.5rem;
+    color: var(--color-primary-dark);
+    font-size: 0.95rem;
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  /* Let the header scroll away on short landscape screens. */
+  @media (max-height: 599px) {
+    :global(.header) {
+      position: absolute;
+    }
+
+    video {
+      max-width: min(var(--max-width), calc(100svh * 16 / 9));
+    }
+  }
+</style>
